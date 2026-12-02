@@ -360,6 +360,18 @@ async Task Until(Func<bool> predicate)
     Assert(predicate(), "Timed out waiting for receiver state.");
 }
 
+Test("nutrition wire metadata preserves null, zero, units and measured scaling", () =>
+{
+    var reference = new NutritionSnapshot { FdcId = 123, Nutrients = new() { new(1003,"Protein","g",10),new(1093,"Sodium","mg",0),new(1089,"Iron","mg",null) } };
+    var response = new FoodAnalysisResult { IsFood = true, WeightGrams = 385, Nutrition = reference.Scale(385) };
+    string json = JsonSerializer.Serialize(response, ApiJsonContext.Default.FoodAnalysisResult);
+    var restored = JsonSerializer.Deserialize(json, ApiJsonContext.Default.FoodAnalysisResult)!;
+    Assert(restored.WeightGrams == 385 && restored.Nutrition!.Value(1003,"g") == 38.5);
+    Assert(restored.Nutrition!.Value(1093,"mg") == 0 && restored.Nutrition!.Value(1089,"mg") == null);
+    Assert(restored.Nutrition!.Scale(200).Value(1003,"g") == 20);
+    return Task.CompletedTask;
+});
+
 int failures = 0;
 foreach (var (name, action) in tests)
 {

@@ -44,7 +44,16 @@
             <div><small>CAPTURED WEIGHT</small><strong>@CapturedWeightText</strong></div>
             <div><small>LIVE SCALE</small><span>@LiveWeightText</span></div>
         </div>
-        <p class="small muted">Analysis uses the captured weight, not a later live scale reading.</p>
+        <p class="small muted">Nutrition uses HX711 grams. Live updates rescale the selected USDA reference; no AI weight estimates.</p>
+        <label class="small"><input type="checkbox" @bind="followLiveWeight" /> Update this meal from the live scale</label>
+        @if (BotSession.Receipt != null && currentMeasuredWeight <= 0)
+        {
+            <div class="notice info">No positive HX711 measurement is available. Check tare/calibration and place food on the platform before analysis.</div>
+        }
+        else if (followLiveWeight && BotSession.Receipt != null && BotSession.LiveWeight is not > 0)
+        {
+            <p class="small muted">Live scale is zero or unavailable. Retaining the captured / last valid positive measured portion.</p>
+        }
         @if (BotSession.Receipt is { Acknowledged: false, Canceled: false })
         {
             <div class="notice info">Photo and weight are stored locally. Waiting for robot acknowledgement before analysis.</div>
@@ -84,6 +93,7 @@
             <summary>Development simulator · no physical robot</summary>
             <label class="field-label" for="mock-weight">Simulated weight (g)</label>
             <input id="mock-weight" class="field" type="number" min="0" step="0.1" @bind="simulationWeight" />
+            <button class="btn btn-outline" @onclick="SimulateWeightChange">Apply live scale weight</button>
             <label class="field-label" for="mock-scenario">Next submission</label>
             <select id="mock-scenario" class="field" @bind="simulationScenario">
                 <option value="Normal">Successful transfer</option>
@@ -160,6 +170,17 @@
                         </div>
                     }
 
+                    @if (nutrition != null)
+                    {
+                        <label class="field-label" for="usda-food">USDA reference food</label>
+                        <select id="usda-food" class="field" @bind:get="SelectedFdcId" @bind:set="SelectReference" disabled="@busy">
+                            @foreach (var match in foodMatches) { <option value="@match.FdcId">@match.Description (@match.DataType)</option> }
+                        </select>
+                        <label class="field-label" for="usda-query">Find a closer food / preparation</label>
+                        <input id="usda-query" class="field" @bind="foodQuery" disabled="@busy" />
+                        <button class="btn btn-outline" @onclick="SearchReferences" disabled="@busy">Search USDA</button>
+                        <NutritionDetails Nutrition="nutrition" />
+                    }
                     <div class="section-head">
                         <h3>Review your plate</h3>
 
@@ -200,7 +221,7 @@
 
                         <div>
                             <label class="field-label" for="food-weight">
-                                Weight (g) · robot measurement
+                                Weight (g) · last valid HX711 reading
                             </label>
 
                             <input id="food-weight"
@@ -210,7 +231,7 @@
                                    step="0.1"
                                    placeholder="Unavailable · enter manually if known"
                                    @bind="weight"
-                                   disabled="@(busy || BotSession.Receipt?.Scan.WeightGrams != null)" />
+                                   disabled="true" />
                         </div>
                     </div>
 
@@ -236,7 +257,7 @@
                                    min="1"
                                    step="1"
                                    @bind="calories"
-                                   disabled="@busy" />
+                                   disabled="@(busy || nutrition != null)" />
                         </div>
 
                         <div>
@@ -250,7 +271,7 @@
                                    min="0"
                                    step="0.1"
                                    @bind="protein"
-                                   disabled="@busy" />
+                                   disabled="@(busy || nutrition != null)" />
                         </div>
 
                         <div>
@@ -264,7 +285,7 @@
                                    min="0"
                                    step="0.1"
                                    @bind="carbs"
-                                   disabled="@busy" />
+                                   disabled="@(busy || nutrition != null)" />
                         </div>
 
                         <div>
@@ -278,7 +299,7 @@
                                    min="0"
                                    step="0.1"
                                    @bind="fat"
-                                   disabled="@busy" />
+                                   disabled="@(busy || nutrition != null)" />
                         </div>
                     </div>
 
@@ -330,11 +351,17 @@
     private string manualAddress = "", message = "", foodName = "", mealType = "Lunch", weight = "";
     private string calories = "", protein = "", carbs = "", fat = "", ingredients = "", notes = "";
     private string? photoPath, previewData, draftScanId, loadingScanId, savedScanId;
+    private NutritionSnapshot? nutrition;
+    private List<FoodMatch> foodMatches = new();
+    private string foodQuery = "";
+    private double currentMeasuredWeight;
+    private bool followLiveWeight = true;
     private bool busy, analyzing, saving, hasError, disposed, connecting, showMealPopup, popupSwipeStarted;
     private double popupTouchX, popupTouchY;
     private double simulationWeight = 385;
     private string simulationScenario = "Normal";
     private bool CanAnalyze => !busy && BotSession.CanAnalyze && photoPath != null
+        && currentMeasuredWeight > 0 && currentMeasuredWeight <= 10000
         && draftScanId == BotSession.Receipt?.Scan.ScanId && savedScanId != draftScanId;
     private string ConnectionLabel => BotSession.State switch
     {
@@ -398,12 +425,19 @@
                 draftScanId = receipt.Scan.ScanId;
                 photoPath = receipt.PhotoPath;
                 previewData = "data:image/jpeg;base64," + Convert.ToBase64String(jpeg);
-                weight = receipt.Scan.WeightGrams?.ToString("0.#", CultureInfo.InvariantCulture) ?? "";
+                currentMeasuredWeight = receipt.Scan.WeightGrams ?? 0;
+                weight = currentMeasuredWeight > 0 ? currentMeasuredWeight.ToString("0.##", CultureInfo.InvariantCulture) : "";
             }
         }
         catch (OperationCanceledException) when (disposed) { }
         catch (Exception ex) { Show("Unable to display the stored scan: " + ex.Message, true); }
         finally { loadingScanId = null; receiptViewGate.Release(); }
+        if (followLiveWeight && BotSession.Receipt != null && BotSession.LiveWeight is > 0 and <= 10000
+            && double.IsFinite(BotSession.LiveWeight.Value) && currentMeasuredWeight != BotSession.LiveWeight.Value)
+        {
+            currentMeasuredWeight = BotSession.LiveWeight.Value;
+            RecalculateNutrition();
+        }
         if (!disposed) StateHasChanged();
     }
 
@@ -458,15 +492,42 @@
         ? number : double.TryParse(value, out number) ? number : double.NaN;
     private double? AnalysisWeight()
     {
-        if (BotSession.Receipt?.Scan.WeightGrams is double measured)
+        if (!double.IsFinite(currentMeasuredWeight) || currentMeasuredWeight <= 0 || currentMeasuredWeight > 10000)
+            throw new InvalidOperationException("A positive HX711 food weight is required. Check tare/calibration and place food on the platform.");
+        return currentMeasuredWeight;
+    }
+    private void RecalculateNutrition()
+    {
+        weight = currentMeasuredWeight > 0 ? currentMeasuredWeight.ToString("0.##", CultureInfo.InvariantCulture) : "";
+        if (nutrition == null || currentMeasuredWeight <= 0) return;
+        nutrition = nutrition.Scale(currentMeasuredWeight);
+        calories = nutrition.Value(1008, "kcal") is double kcal ? Math.Round(kcal).ToString(CultureInfo.InvariantCulture) : "";
+        protein = nutrition.Value(1003, "g")?.ToString("0.###", CultureInfo.InvariantCulture) ?? "";
+        carbs = nutrition.Value(1005, "g")?.ToString("0.###", CultureInfo.InvariantCulture) ?? "";
+        fat = nutrition.Value(1004, "g")?.ToString("0.###", CultureInfo.InvariantCulture) ?? "";
+    }
+    private int SelectedFdcId => nutrition?.FdcId ?? 0;
+    private async Task SelectReference(int id)
+    {
+        if (busy || id <= 0) return;
+        busy = true;
+        try { nutrition = await Api.GetNutritionAsync(Session.Token!, id, AnalysisWeight()!.Value); RecalculateNutrition(); }
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
+    }
+    private async Task SearchReferences()
+    {
+        if (busy || string.IsNullOrWhiteSpace(foodQuery)) return;
+        busy = true;
+        try
         {
-            if (measured <= 0) throw new InvalidOperationException("Captured weight is 0 g. Reweigh and submit a new scan on the robot.");
-            return measured;
+            var matches = await Api.SearchFoodsAsync(Session.Token!, foodQuery.Trim());
+            if (nutrition != null && matches.All(m => m.FdcId != nutrition.FdcId)) matches.Insert(0, new(nutrition.FdcId, nutrition.Description, nutrition.DataType));
+            foodMatches = matches;
+            if (matches.Count == 0) Show("No USDA food matches. Try a different preparation or food name.", true);
         }
-        if (string.IsNullOrWhiteSpace(weight)) return null;
-        double manual = Parse(weight);
-        if (!double.IsFinite(manual) || manual <= 0) throw new InvalidOperationException("Enter a positive weight or leave it blank if unavailable.");
-        return manual;
+        catch (Exception ex) { Show(ex.Message, true); }
+        finally { busy = false; }
     }
     private async Task AnalyzeAsync()
     {
@@ -478,11 +539,12 @@
             var result = await Api.AnalyzeAsync(Session.Token!, photoPath!, AnalysisWeight());
             if (disposed || draftScanId != id || !BotSession.CanAnalyze) return;
             if (!result.IsFood) { Show("The image does not appear to contain food.", true); return; }
+            if (result.Nutrition == null) throw new InvalidOperationException("Backend does not support USDA references yet. Update CalFit.Api.");
             foodName = result.FoodName;
-            calories = result.Calories.ToString(CultureInfo.InvariantCulture);
-            protein = result.ProteinGrams.ToString(CultureInfo.InvariantCulture);
-            carbs = result.CarbsGrams.ToString(CultureInfo.InvariantCulture);
-            fat = result.FatGrams.ToString(CultureInfo.InvariantCulture);
+            nutrition = result.Nutrition;
+            foodMatches = result.Matches;
+            if (foodMatches.All(m => m.FdcId != nutrition.FdcId)) foodMatches.Insert(0, new(nutrition.FdcId, nutrition.Description, nutrition.DataType));
+            RecalculateNutrition();
             if (!string.IsNullOrWhiteSpace(result.Notes)) notes = result.Notes;
             // AI never replaces the robot's measured weight or invents a sensor reading.
             showMealPopup = true;
@@ -497,10 +559,12 @@
         double? grams;
         try { grams = AnalysisWeight(); }
         catch (Exception ex) { Show(ex.Message, true); return; }
+        if (nutrition == null) { Show("Analyze and select a USDA reference before saving.", true); return; }
+        RecalculateNutrition();
         double p = string.IsNullOrWhiteSpace(protein) ? 0 : Parse(protein);
         double c = string.IsNullOrWhiteSpace(carbs) ? 0 : Parse(carbs);
         double f = string.IsNullOrWhiteSpace(fat) ? 0 : Parse(fat);
-        if (string.IsNullOrWhiteSpace(foodName) || !int.TryParse(calories, out int kcal) || kcal <= 0
+        if (string.IsNullOrWhiteSpace(foodName) || !int.TryParse(string.IsNullOrWhiteSpace(calories) ? "0" : calories, out int kcal) || kcal < 0
             || !double.IsFinite(p) || p < 0 || !double.IsFinite(c) || c < 0 || !double.IsFinite(f) || f < 0)
         { Show("Enter a food name, positive calories and valid non-negative macros.", true); return; }
         busy = true; saving = true;
@@ -509,6 +573,7 @@
         {
             var saved = await Api.SaveMealAsync(Session.Token!, new Meal
             {
+                FdcId = nutrition.FdcId, ScanId = draftScanId,
                 FoodName = foodName.Trim(), MealType = mealType, WeightGrams = grams ?? 0,
                 Calories = kcal, ProteinGrams = p, CarbsGrams = c, FatGrams = f
             });
@@ -536,8 +601,9 @@
     }
     private void ResetNutrition()
     {
+        nutrition = null; foodMatches.Clear(); foodQuery = "";
         foodName = ""; mealType = "Lunch"; calories = ""; protein = ""; carbs = ""; fat = ""; ingredients = ""; notes = "";
-        weight = BotSession.Receipt?.Scan.WeightGrams?.ToString("0.#", CultureInfo.InvariantCulture) ?? "";
+        weight = currentMeasuredWeight > 0 ? currentMeasuredWeight.ToString("0.##", CultureInfo.InvariantCulture) : "";
         message = ""; hasError = false;
     }
     private void ClearDraft()
@@ -547,6 +613,13 @@
     }
     private void Show(string text, bool error) { if (!disposed) { message = text; hasError = error; } }
 
+    private Task SimulateWeightChange()
+    {
+#if DEBUG
+        if (Robot is MockCalFitBotService mock) { mock.WeightGrams = simulationWeight; return BotSession.TickAsync(lifetime.Token); }
+#endif
+        return Task.CompletedTask;
+    }
     private Task SimulateSubmit()
     {
 #if DEBUG

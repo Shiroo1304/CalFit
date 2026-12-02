@@ -2418,3 +2418,8 @@ html, body {
 .bot-connection-settings { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--surface-border); }
 .bot-connection-settings summary, .bot-simulation summary { cursor: pointer; color: var(--accent); font-weight: 700; }
 .bot-simulation { margin-top: 18px; }
+
+.nutrition-reference { margin: 18px 0; overflow-x: auto; }
+.nutrition-reference table { width:100%; border-collapse:collapse; font-size:12px; }
+.nutrition-reference th,.nutrition-reference td { padding:9px 5px; text-align:left; border-bottom:1px solid var(--surface-border); }
+.nutrition-reference summary { color:var(--accent); padding:12px 0; cursor:pointer; }

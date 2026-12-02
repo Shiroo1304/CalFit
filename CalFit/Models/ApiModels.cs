@@ -9,6 +9,8 @@ public sealed class DashboardSummary
     public double ProteinGrams { get; set; }
     public double CarbsGrams { get; set; }
     public double FatGrams { get; set; }
+    public int MissingNutritionMeals { get; set; }
+    public List<NutrientAmount> NutrientTotals { get; set; } = new();
     public int MealCount { get; set; }
 }
 
@@ -27,6 +29,9 @@ public sealed class UserProfile
 
 public sealed class Meal
 {
+    public int? FdcId { get; set; }
+    public string? ScanId { get; set; }
+    public NutritionSnapshot? Nutrition { get; set; }
     public int Id { get; set; }
     public int UserId { get; set; }
     public string FoodName { get; set; } = "";
@@ -44,6 +49,8 @@ public sealed class Meal
 
 public sealed class FoodAnalysisResult
 {
+    public NutritionSnapshot? Nutrition { get; set; }
+    public List<FoodMatch> Matches { get; set; } = new();
     public bool IsFood { get; set; }
     public string FoodName { get; set; } = "";
     public double WeightGrams { get; set; }

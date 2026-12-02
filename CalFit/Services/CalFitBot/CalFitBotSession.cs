@@ -250,7 +250,11 @@ public sealed class CalFitBotSession(ICalFitBotService robot, CalFitBotInbox inb
                     stored = await inbox.StoreAsync(owner, Address!, scan, photo, ct);
                     attempts.Remove(scan.ScanId);
                 }
-                if (!stored.Consumed) Receipt = stored;
+                if (!stored.Consumed)
+                {
+                    if (Receipt?.Scan.ScanId != stored.Scan.ScanId) LiveWeight = null;
+                    Receipt = stored;
+                }
                 // Already consumed duplicates are acknowledged but never redisplayed as a new meal.
                 await AckAsync(stored, ct);
                 return;

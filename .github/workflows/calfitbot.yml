@@ -1,5 +1,7 @@
 name: CalFitBot integration
 on:
+  push:
+    branches: [feat/calfitbot-weight-nutrition]
   pull_request:
   workflow_dispatch:
 concurrency:

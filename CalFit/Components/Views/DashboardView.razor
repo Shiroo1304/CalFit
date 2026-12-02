@@ -24,6 +24,19 @@
              class="calfit-logo-icon" /> *@
     </header>
 
+    @if (nutrientTotals.Count > 0)
+    {
+        <details class="surface form-surface nutrition-reference">
+            <summary>Daily nutrient totals · estimated</summary>
+            <p class="small muted">Known amounts only. Partial coverage is shown as meals with data / total meals; — means unavailable, not zero.</p>
+            <table><thead><tr><th>Nutrient</th><th>Known total</th><th>Coverage</th></tr></thead><tbody>
+                @foreach (var nutrient in nutrientTotals)
+                {
+                    <tr><td>@nutrient.Name</td><td>@(nutrient.Amount is double value ? $"{value:G6} {nutrient.Unit}" : "—")</td><td>@nutrient.KnownMeals / @nutrient.TotalMeals meals</td></tr>
+                }
+            </tbody></table>
+        </details>
+    }
     <!-- DAILY CALORIE INTAKE -->
     <section class="hero-panel">
         <div class="hero-glow"></div>
@@ -32,14 +45,14 @@
             <span>DAILY CALORIE INTAKE</span>
 
             <span class="hero-tag">
-                @(consumed <= goal ? "● ON TRACK" : "● PAST GOAL")
+                @(!hasCalorieData ? "● NO CALORIE DATA" : incompleteCalories ? "● PARTIAL DATA" : consumed <= goal ? "● ON TRACK" : "● PAST GOAL")
             </span>
         </div>
 
         <div class="hero-middle">
             <div>
                 <div class="hero-value">
-                    @consumed.ToString("N0")
+                    @KnownDisplay(1008, consumed)
                     <span>kcal</span>
                 </div>
 
@@ -49,7 +62,7 @@
 
                 <div class="hero-remaining">
                     <strong>
-                        @Math.Abs(goal - consumed).ToString("N0")
+                        @(hasCalorieData ? Math.Abs(goal - consumed).ToString("N0") : "—")
                     </strong>
                     kcal @(consumed > goal ? "over target" : "remaining")
                 </div>
@@ -59,7 +72,7 @@
                  style="--ring-progress:@Percent.ToString(System.Globalization.CultureInfo.InvariantCulture)%">
 
                 <div class="ring-inner">
-                    <strong>@Percent%</strong>
+                    <strong>@(hasCalorieData ? Percent + "%" : "—")</strong>
                     <span>consumed</span>
                 </div>
             </div>
@@ -91,7 +104,7 @@
             <small>Protein</small>
 
             <strong>
-                @protein.ToString("0.#")
+                @KnownDisplay(1003, protein)
                 <span>g</span>
             </strong>
 
@@ -110,7 +123,7 @@
             <small>Carbs</small>
 
             <strong>
-                @carbs.ToString("0.#")
+                @KnownDisplay(1005, carbs)
                 <span>g</span>
             </strong>
 
@@ -129,7 +142,7 @@
             <small>Fats</small>
 
             <strong>
-                @fat.ToString("0.#")
+                @KnownDisplay(1004, fat)
                 <span>g</span>
             </strong>
 
@@ -282,6 +295,14 @@
 
     private List<Meal> meals = new();
 
+    private List<NutrientAmount> nutrientTotals = new();
+    private string KnownDisplay(int id, double legacy)
+    {
+        var nutrient = nutrientTotals.FirstOrDefault(n => n.Id == id && n.Unit == (id == 1008 ? "kcal" : "g"));
+        return nutrientTotals.Count > 0 && nutrient?.Amount == null ? "—" : legacy.ToString("N0");
+    }
+    private bool hasCalorieData => nutrientTotals.Count == 0 || nutrientTotals.FirstOrDefault(n => n.Id == 1008 && n.Unit == "kcal")?.Amount.HasValue == true;
+    private bool incompleteCalories => nutrientTotals.FirstOrDefault(n => n.Id == 1008 && n.Unit == "kcal") is { } energy && energy.KnownMeals < energy.TotalMeals;
     private int consumed;
     private int goal = 2000;
     private int mealCount;
@@ -383,6 +404,7 @@
             meals = await mealsTask;
 
             consumed = summary.CaloriesConsumed;
+            nutrientTotals = summary.NutrientTotals;
 
             goal = Math.Max(
                 1,
