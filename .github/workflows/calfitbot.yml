@@ -77,3 +77,19 @@ jobs:
           if-no-files-found: error
       - name: Compile production configuration without simulator
         run: dotnet build CalFit/CalFit.csproj -c Release -f net10.0-android -r android-arm64 -p:RunAOTCompilation=false -p:CalFitBotSimulation=false
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32-S3 toolchain
+        run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.0 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "Adafruit GFX Library" "Adafruit ST7735 and ST7789 Library" "XPT2046_Touchscreen" "HX711 Arduino Library" "TJpg_Decoder"
+      - name: Compile robot firmware (ESP32-S3, 16MB flash, OPI PSRAM)
+        run: arduino-cli compile --fqbn esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi --output-dir firmware-build firmware/CalFitBotV41
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CalFitBot-firmware-build-check
+          path: firmware-build/

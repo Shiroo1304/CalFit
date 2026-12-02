@@ -5,11 +5,13 @@ public sealed record NutrientAmount(int Id, string Name, string Unit, double? Pe
 public sealed record FoodMatch(int FdcId, string Description, string DataType);
 public sealed record NutritionSnapshot
 {
+    public string? AnalysisToken { get; init; }
+    public string? EstimateId { get; init; }
     public int FdcId { get; init; }
     public string Description { get; init; } = "";
     public string DataType { get; init; } = "";
     public string Source { get; init; } = "USDA FoodData Central";
-    public string SourceUrl => $"https://fdc.nal.usda.gov/food-details/{FdcId}/nutrients";
+    public string SourceUrl => FdcId > 0 ? $"https://fdc.nal.usda.gov/food-details/{FdcId}/nutrients" : "https://groq.com/";
     public string MatchWarning { get; init; } = "Estimated food match. Verify food, preparation and edible portion; mixed dishes may differ substantially.";
     public bool IsEstimated { get; init; } = true;
     public double WeightGrams { get; init; }

@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../CalFit/Models/CalFitBotDisplayResult.cs" Link="CalFitBotDisplayResult.cs" />
     <Compile Include="../../CalFit/Models/ApiModels.cs" Link="ApiModels.cs" />
     <Compile Include="../../CalFit/Models/NutritionModels.cs" Link="NutritionModels.cs" />
     <Compile Include="../../CalFit/Models/ApiJsonContext.cs" Link="ApiJsonContext.cs" />

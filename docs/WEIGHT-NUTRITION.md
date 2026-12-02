@@ -1,3 +1,5 @@
+> Current analysis/display flow: see [TFT-ANALYSIS.md](TFT-ANALYSIS.md). New analyses use Groq macro estimates with measured grams; the USDA material below describes the retained legacy flow.
+
 # CalFitBot measured-weight nutrition
 
 ## Deploy matching backend and app

@@ -9,6 +9,8 @@ public interface ICalFitBotService
     Task<CalFitBotWeight> GetWeightAsync(Uri address, CancellationToken cancellationToken);
     Task<CalFitBotScan?> GetScanAsync(Uri address, CancellationToken cancellationToken);
     Task<byte[]> GetPhotoAsync(Uri address, CalFitBotScan scan, CancellationToken cancellationToken);
+    Task PublishNutritionAsync(Uri address, CalFitBotDisplayResult result, CancellationToken cancellationToken)
+        => Task.FromException(new NotSupportedException("This robot service does not support the TFT results endpoint."));
     Task AcknowledgeAsync(Uri address, string scanId, CancellationToken cancellationToken);
 }
 

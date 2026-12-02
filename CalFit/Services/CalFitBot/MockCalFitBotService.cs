@@ -17,6 +17,8 @@ public sealed class MockCalFitBotService(byte[] sampleJpeg) : ICalFitBotService
     public int RemainingPhotoFailures { get; set; }
     public int RemainingAckFailures { get; set; }
     public int PhotoDownloads { get; private set; }
+    public CalFitBotDisplayResult? DisplayedNutrition { get; private set; }
+    public event Action<CalFitBotDisplayResult>? NutritionDisplayed;
     public int AckCalls { get; private set; }
     public string? PendingScanId => pending?.ScanId;
 
@@ -30,6 +32,12 @@ public sealed class MockCalFitBotService(byte[] sampleJpeg) : ICalFitBotService
             sampleJpeg.Length + (value == CalFitBotMockScenario.WrongPhotoSize ? 1 : 0));
         last = pending;
         return pending.ScanId;
+    }
+    public Task PublishNutritionAsync(Uri address, CalFitBotDisplayResult result, CancellationToken ct)
+    {
+        Check(ct); result.Validate();
+        if (pending != null || last?.ScanId != result.ScanId) throw new InvalidOperationException("A newer robot capture is active.");
+        DisplayedNutrition = result; NutritionDisplayed?.Invoke(result); return Task.CompletedTask;
     }
     public void ReplayLastScan() { pending = last; scenario = CalFitBotMockScenario.Normal; }
     public void CancelScan() => pending = null;

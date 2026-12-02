@@ -3,7 +3,7 @@ namespace CalFit.Models;
 public sealed record LoginPayload(string Email, string Password);
 public sealed record RegisterPayload(string Name, string Email, string Password);
 public sealed record ProfilePayload(string Name, int CalorieGoal, double ProteinGoal, double CarbsGoal, double FatGoal, double? HeightCm, double? WeightKg);
-public sealed record MealPayload(int? FdcId, string? ScanId, string FoodName, string MealType, double WeightGrams, int Calories, double ProteinGrams, double CarbsGrams, double FatGrams);
+public sealed record MealPayload(string? AnalysisToken, int? FdcId, string? ScanId, string FoodName, string MealType, double WeightGrams, int Calories, double ProteinGrams, double CarbsGrams, double FatGrams);
 public sealed class LoginTokenResponse { public string Token { get; set; } = ""; }
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(LoginPayload))]

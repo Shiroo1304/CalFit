@@ -158,7 +158,7 @@ public sealed class CalFitApi
     public Task<Meal> SaveMealAsync(string token, Meal meal)
     {
         var req = Request(HttpMethod.Post, "api/meals", token);
-        req.Content = JsonContent.Create(new MealPayload(meal.FdcId, meal.ScanId, meal.FoodName, meal.MealType,
+        req.Content = JsonContent.Create(new MealPayload(meal.AnalysisToken, meal.FdcId, meal.ScanId, meal.FoodName, meal.MealType,
             meal.WeightGrams, meal.Calories, meal.ProteinGrams, meal.CarbsGrams, meal.FatGrams), ApiJsonContext.Default.MealPayload);
         return ReadAsync<Meal>(req);
     }

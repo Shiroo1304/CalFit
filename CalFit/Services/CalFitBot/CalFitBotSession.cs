@@ -319,6 +319,22 @@ public sealed class CalFitBotSession(ICalFitBotService robot, CalFitBotInbox inb
         }
     }
 
+    public async Task PublishNutritionAsync(CalFitBotDisplayResult result, CancellationToken ct)
+    {
+        if (disposed || IsPaused) throw new InvalidOperationException("TFT update paused while the app is inactive.");
+        using var linked = LinkToLifetime(ct);
+        ct = linked?.Token ?? ct;
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (disposed || IsPaused || Address == null) throw new InvalidOperationException("Reconnect to CalFitBot before updating its screen.");
+            if (Receipt is not { Acknowledged: true, Canceled: false, Consumed: false } receipt || receipt.Scan.ScanId != result.ScanId)
+                throw new InvalidOperationException("This scan is no longer the active received meal.");
+            await robot.PublishNutritionAsync(Address, result, ct);
+        }
+        finally { gate.Release(); }
+    }
+
     public async Task CompleteAsync(CancellationToken ct)
     {
         await gate.WaitAsync(ct);

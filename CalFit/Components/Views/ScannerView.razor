@@ -44,7 +44,7 @@
             <div><small>CAPTURED WEIGHT</small><strong>@CapturedWeightText</strong></div>
             <div><small>LIVE SCALE</small><span>@LiveWeightText</span></div>
         </div>
-        <p class="small muted">Nutrition uses HX711 grams. Live updates rescale the selected USDA reference; no AI weight estimates.</p>
+        <p class="small muted">Groq estimates nutrition for HX711 grams. Live updates scale those estimates; weight is never estimated by AI.</p>
         <label class="small"><input type="checkbox" @bind="followLiveWeight" /> Update this meal from the live scale</label>
         @if (BotSession.Receipt != null && currentMeasuredWeight <= 0)
         {
@@ -172,6 +172,8 @@
 
                     @if (nutrition != null)
                     {
+                        @if (nutrition.FdcId > 0)
+                        {
                         <label class="field-label" for="usda-food">USDA reference food</label>
                         <select id="usda-food" class="field" @bind:get="SelectedFdcId" @bind:set="SelectReference" disabled="@busy">
                             @foreach (var match in foodMatches) { <option value="@match.FdcId">@match.Description (@match.DataType)</option> }
@@ -179,7 +181,10 @@
                         <label class="field-label" for="usda-query">Find a closer food / preparation</label>
                         <input id="usda-query" class="field" @bind="foodQuery" disabled="@busy" />
                         <button class="btn btn-outline" @onclick="SearchReferences" disabled="@busy">Search USDA</button>
+                        }
                         <NutritionDetails Nutrition="nutrition" />
+                        <p class="small" role="status" id="tft-status">@tftStatus</p>
+                        <p class="small muted">The TFT shows the last analyzed snapshot. Press Analyze Food again to refresh it.</p>
                     }
                     <div class="section-head">
                         <h3>Review your plate</h3>
@@ -351,6 +356,8 @@
     private string manualAddress = "", message = "", foodName = "", mealType = "Lunch", weight = "";
     private string calories = "", protein = "", carbs = "", fat = "", ingredients = "", notes = "";
     private string? photoPath, previewData, draftScanId, loadingScanId, savedScanId;
+    private string tftStatus = "";
+    private bool tftSending;
     private NutritionSnapshot? nutrition;
     private List<FoodMatch> foodMatches = new();
     private string foodQuery = "";
@@ -539,19 +546,36 @@
             var result = await Api.AnalyzeAsync(Session.Token!, photoPath!, AnalysisWeight());
             if (disposed || draftScanId != id || !BotSession.CanAnalyze) return;
             if (!result.IsFood) { Show("The image does not appear to contain food.", true); return; }
-            if (result.Nutrition == null) throw new InvalidOperationException("Backend does not support USDA references yet. Update CalFit.Api.");
+            if (result.Nutrition == null) throw new InvalidOperationException("Update CalFit.Api to return nutrition estimates.");
             foodName = result.FoodName;
             nutrition = result.Nutrition;
             foodMatches = result.Matches;
-            if (foodMatches.All(m => m.FdcId != nutrition.FdcId)) foodMatches.Insert(0, new(nutrition.FdcId, nutrition.Description, nutrition.DataType));
+            if (nutrition.FdcId > 0 && foodMatches.All(m => m.FdcId != nutrition.FdcId)) foodMatches.Insert(0, new(nutrition.FdcId, nutrition.Description, nutrition.DataType));
             RecalculateNutrition();
             if (!string.IsNullOrWhiteSpace(result.Notes)) notes = result.Notes;
             // AI never replaces the robot's measured weight or invents a sensor reading.
             showMealPopup = true;
             Show("Analysis ready. Review the estimates before saving.", false);
+            await InvokeAsync(StateHasChanged);
+            await UpdateRobotDisplay();
         }
         catch (Exception ex) { Show(ex.Message, true); }
         finally { busy = false; analyzing = false; }
+    }
+    private async Task UpdateRobotDisplay()
+    {
+        if (disposed || tftSending || nutrition == null || draftScanId == null) return;
+        tftSending = true;
+        tftStatus = "Sending analyzed portion to CalFitBot…";
+        try
+        {
+            var result = CalFitBotDisplayResult.Create(draftScanId, foodName, nutrition);
+            await BotSession.PublishNutritionAsync(result, lifetime.Token);
+            if (!disposed) tftStatus = "Results displayed on CalFitBot.";
+        }
+        catch (OperationCanceledException) when (disposed) { }
+        catch (Exception ex) { if (!disposed) tftStatus = "Analysis is ready in the app. Robot screen update failed: " + ex.Message; }
+        finally { tftSending = false; }
     }
     private async Task SaveAsync()
     {
@@ -559,7 +583,7 @@
         double? grams;
         try { grams = AnalysisWeight(); }
         catch (Exception ex) { Show(ex.Message, true); return; }
-        if (nutrition == null) { Show("Analyze and select a USDA reference before saving.", true); return; }
+        if (nutrition == null) { Show("Analyze the food before saving.", true); return; }
         RecalculateNutrition();
         double p = string.IsNullOrWhiteSpace(protein) ? 0 : Parse(protein);
         double c = string.IsNullOrWhiteSpace(carbs) ? 0 : Parse(carbs);
@@ -573,7 +597,7 @@
         {
             var saved = await Api.SaveMealAsync(Session.Token!, new Meal
             {
-                FdcId = nutrition.FdcId, ScanId = draftScanId,
+                AnalysisToken = nutrition.AnalysisToken, FdcId = nutrition.FdcId > 0 ? nutrition.FdcId : null, ScanId = draftScanId,
                 FoodName = foodName.Trim(), MealType = mealType, WeightGrams = grams ?? 0,
                 Calories = kcal, ProteinGrams = p, CarbsGrams = c, FatGrams = f
             });
@@ -601,6 +625,7 @@
     }
     private void ResetNutrition()
     {
+        tftStatus = "";
         nutrition = null; foodMatches.Clear(); foodQuery = "";
         foodName = ""; mealType = "Lunch"; calories = ""; protein = ""; carbs = ""; fat = ""; ingredients = ""; notes = "";
         weight = currentMeasuredWeight > 0 ? currentMeasuredWeight.ToString("0.##", CultureInfo.InvariantCulture) : "";

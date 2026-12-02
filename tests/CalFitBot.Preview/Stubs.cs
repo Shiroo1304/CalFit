@@ -17,11 +17,12 @@ namespace CalFit.Services
     {
         public Task<CalFit.Models.DashboardSummary> GetDashboardAsync(string token, DateTime date) => Task.FromResult(new CalFit.Models.DashboardSummary { MealCount = 1, NutrientTotals = Reference.Scale(200).Nutrients });
         public Task<List<CalFit.Models.Meal>> GetMealsAsync(string token, DateTime date) => Task.FromResult(new List<CalFit.Models.Meal>());
-        public static int AnalysisCalls, SaveCalls;
+        public static int AnalysisCalls, SaveCalls, DisplayCalls;
+        public static double? LastDisplayWeight;
         public static double? LastSavedWeight;
         public static CalFit.Models.NutritionSnapshot Reference => new()
         {
-            FdcId = 123, Description = "Rice and chicken (test reference)", DataType = "Foundation",
+            Source="Groq Vision", EstimateId="test-estimate", AnalysisToken="test-token", FdcId = 0, Description = "Rice and chicken (test reference)", DataType = "AI estimate",
             Nutrients = new() { new(1008,"Energy","kcal",100), new(1003,"Protein","g",10), new(1005,"Carbohydrate","g",15),
                 new(1004,"Total fat","g",2), new(1093,"Sodium","mg",0), new(1089,"Iron","mg",null) }
         };

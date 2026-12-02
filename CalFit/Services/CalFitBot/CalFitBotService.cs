@@ -80,6 +80,30 @@ public sealed class CalFitBotService(HttpClient http, ICalFitBotDiscovery discov
             throw new InvalidDataException("The robot did not confirm acknowledgement.");
     }
 
+    public async Task PublishNutritionAsync(Uri address, CalFitBotDisplayResult result, CancellationToken ct)
+    {
+        result.Validate();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        using var request = Request(HttpMethod.Post, address, "nutrition");
+        static string Number(double? value) => value?.ToString("R", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        request.Content = new FormUrlEncodedContent(new Dictionary<string,string>
+        {
+            ["scanId"] = result.ScanId, ["foodName"] = result.FoodName,
+            ["weightGrams"] = Number(result.WeightGrams), ["calories"] = Number(result.Calories),
+            ["proteinGrams"] = Number(result.ProteinGrams), ["carbsGrams"] = Number(result.CarbsGrams), ["fatGrams"] = Number(result.FatGrams)
+        });
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
+            throw new NotSupportedException("Update the robot firmware to enable TFT nutrition results.");
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            throw new InvalidOperationException("The robot has a newer capture or has not acknowledged this scan. The old result was not displayed.");
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await ReadBoundedAsync(response, 16 * 1024, timeout.Token));
+        if (!doc.RootElement.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
+            throw new InvalidDataException("The robot did not confirm the TFT update.");
+    }
+
     private async Task<T> GetJsonAsync<T>(Uri address, string route, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

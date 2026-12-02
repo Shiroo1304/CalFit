@@ -29,6 +29,7 @@ public sealed class UserProfile
 
 public sealed class Meal
 {
+    public string? AnalysisToken { get; set; }
     public int? FdcId { get; set; }
     public string? ScanId { get; set; }
     public NutritionSnapshot? Nutrition { get; set; }

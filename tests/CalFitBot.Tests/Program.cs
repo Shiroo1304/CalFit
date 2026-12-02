@@ -372,6 +372,37 @@ Test("nutrition wire metadata preserves null, zero, units and measured scaling",
     return Task.CompletedTask;
 });
 
+Test("TFT POST uses invariant measured portion, preserves unknown nutrients and rejects unsupported firmware", async () =>
+{
+    var result=new CalFitBotDisplayResult("scan-1","Rice & chicken",14.5,90,2.5,null,0);
+    using var http=new HttpClient(new Handler(request => {
+        Assert(request.Method==HttpMethod.Post && request.RequestUri!.AbsolutePath=="/nutrition");
+        string form=request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+        Assert(form.Contains("weightGrams=14.5") && form.Contains("carbsGrams=&") && form.Contains("fatGrams=0"));
+        Assert(!request.Headers.Contains("Authorization"));return JsonResponse(new {ok=true});
+    }));
+    var service=new CalFitBotService(http,new Discovery());
+    var old=System.Globalization.CultureInfo.CurrentCulture;
+    try { System.Globalization.CultureInfo.CurrentCulture=new("fr-FR");await service.PublishNutritionAsync(address,result,ct); }
+    finally { System.Globalization.CultureInfo.CurrentCulture=old; }
+    foreach(var code in new[]{HttpStatusCode.NotFound,HttpStatusCode.Conflict}){
+        using var bad=new HttpClient(new Handler(_=>new HttpResponseMessage(code)));
+        var robot=new CalFitBotService(bad,new Discovery());
+        if(code==HttpStatusCode.NotFound)await Throws<NotSupportedException>(()=>robot.PublishNutritionAsync(address,result,ct));
+        else await Throws<InvalidOperationException>(()=>robot.PublishNutritionAsync(address,result,ct));
+    }
+});
+Test("TFT accepts only the active acknowledged scan and remains unchanged by polling", async () =>
+{
+    var (s,m,_,_)=Setup();string id=m.Submit();await s.TickAsync(ct);
+    Assert(m.DisplayedNutrition==null);
+    var result=new CalFitBotDisplayResult(id,"Rice",385,385,38.5,50,2);
+    await s.PublishNutritionAsync(result,ct);Assert(m.DisplayedNutrition==result);
+    m.WeightGrams=200;await s.TickAsync(ct);Assert(m.DisplayedNutrition!.WeightGrams==385);
+    await Throws<InvalidOperationException>(()=>s.PublishNutritionAsync(result with {ScanId="other"},ct));
+    m.Submit();await Throws<InvalidOperationException>(()=>s.PublishNutritionAsync(result,ct));
+    await s.DisposeAsync();
+});
 int failures = 0;
 foreach (var (name, action) in tests)
 {
