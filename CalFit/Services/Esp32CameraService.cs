@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 
 namespace CalFit.Services;
 
+// Legacy direct-camera adapter; V4.1 scan/weight/ACK reception uses the existing ICalFitBotService.
+// Kept for source compatibility; never registered by the CalFitBot scanner.
 public sealed class Esp32CameraService : IDisposable
 {
     private readonly HttpClient http = new()

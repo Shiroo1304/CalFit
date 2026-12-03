@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using CalFit.Models;
 using Microsoft.Maui.Devices;
 using Microsoft.Maui.Storage;
@@ -18,7 +19,6 @@ public sealed class ApiException : Exception
 public sealed class CalFitApi
 {
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(120) };
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private const string ApiSetting = "calfit.api.url";
 
     public string DefaultBaseUrl => DeviceInfo.Current.Platform == DevicePlatform.Android
@@ -74,7 +74,7 @@ public sealed class CalFitApi
                     HttpStatusCode.Unauthorized => "Your session has expired or your credentials are incorrect.",
                     HttpStatusCode.NotFound => "The requested API endpoint was not found. Check the server address and version.",
                     HttpStatusCode.BadGateway => "The food analysis provider is unavailable. Try again later.",
-                    HttpStatusCode.UnprocessableEntity => "Food was not recognized in this photo.",
+                    HttpStatusCode.UnprocessableEntity => string.IsNullOrWhiteSpace(detail) ? "Food was not recognized or no suitable nutrition reference was found." : detail,
                     _ => $"Server returned HTTP {(int)status}. {detail}"
                 }, status);
             }
@@ -94,7 +94,7 @@ public sealed class CalFitApi
     {
         using (request)
         using (var response = await SendAsync(request))
-            return await response.Content.ReadFromJsonAsync<T>(JsonOptions)
+            return await response.Content.ReadFromJsonAsync((JsonTypeInfo<T>)ApiJsonContext.Default.GetTypeInfo(typeof(T))!)
                 ?? throw new ApiException("The API returned an empty response.");
     }
 
@@ -115,17 +115,16 @@ public sealed class CalFitApi
     public async Task<string> LoginAsync(string email, string password)
     {
         using var req = Request(HttpMethod.Post, "api/auth/login");
-        req.Content = JsonContent.Create(new { Email = email.Trim(), Password = password });
-        var login = await ReadAsync<LoginResponse>(req);
+        req.Content = JsonContent.Create(new LoginPayload(email.Trim(), password), ApiJsonContext.Default.LoginPayload);
+        var login = await ReadAsync<LoginTokenResponse>(req);
         if (string.IsNullOrWhiteSpace(login.Token)) throw new ApiException("Login succeeded but the server returned no token.");
         return login.Token;
     }
-    private sealed class LoginResponse { public string Token { get; set; } = ""; }
 
     public async Task RegisterAsync(string name, string email, string password)
     {
         using var req = Request(HttpMethod.Post, "api/auth/register");
-        req.Content = JsonContent.Create(new { Name = name.Trim(), Email = email.Trim(), Password = password });
+        req.Content = JsonContent.Create(new RegisterPayload(name.Trim(), email.Trim(), password), ApiJsonContext.Default.RegisterPayload);
         using var response = await SendAsync(req);
     }
 
@@ -145,16 +144,8 @@ public sealed class CalFitApi
     public async Task UpdateProfileAsync(string token, UserProfile profile)
     {
         using var req = Request(HttpMethod.Put, "api/profile", token);
-        req.Content = JsonContent.Create(new
-        {
-            profile.Name,
-            profile.CalorieGoal,
-            profile.ProteinGoal,
-            profile.CarbsGoal,
-            profile.FatGoal,
-            profile.HeightCm,
-            profile.WeightKg
-        });
+        req.Content = JsonContent.Create(new ProfilePayload(profile.Name, profile.CalorieGoal, profile.ProteinGoal,
+            profile.CarbsGoal, profile.FatGoal, profile.HeightCm, profile.WeightKg), ApiJsonContext.Default.ProfilePayload);
         using var response = await SendAsync(req);
     }
 
@@ -167,18 +158,15 @@ public sealed class CalFitApi
     public Task<Meal> SaveMealAsync(string token, Meal meal)
     {
         var req = Request(HttpMethod.Post, "api/meals", token);
-        req.Content = JsonContent.Create(new
-        {
-            meal.FoodName,
-            meal.MealType,
-            meal.WeightGrams,
-            meal.Calories,
-            meal.ProteinGrams,
-            meal.CarbsGrams,
-            meal.FatGrams
-        });
+        req.Content = JsonContent.Create(new MealPayload(meal.AnalysisToken, meal.FdcId, meal.ScanId, meal.FoodName, meal.MealType,
+            meal.WeightGrams, meal.Calories, meal.ProteinGrams, meal.CarbsGrams, meal.FatGrams), ApiJsonContext.Default.MealPayload);
         return ReadAsync<Meal>(req);
     }
+
+    public Task<NutritionSnapshot> GetNutritionAsync(string token, int fdcId, double grams)
+        => ReadAsync<NutritionSnapshot>(Request(HttpMethod.Get, $"api/ai/nutrition/{fdcId}?weightGrams={grams.ToString(CultureInfo.InvariantCulture)}", token));
+    public Task<List<FoodMatch>> SearchFoodsAsync(string token, string query)
+        => ReadAsync<List<FoodMatch>>(Request(HttpMethod.Get, "api/ai/foods?query=" + Uri.EscapeDataString(query), token));
 
     public async Task DeleteMealAsync(string token, int id)
     {

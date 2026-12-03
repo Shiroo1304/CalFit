@@ -63,7 +63,7 @@
                             <strong>@meal.FoodName</strong>
                             <small>@meal.MealType · @LocalDay(meal.CreateAT).ToString("h:mm tt")</small>
                         </span>
-                        <span class="meal-energy"><strong>@meal.Calories</strong><small>kcal</small></span>
+                        <span class="meal-energy"><strong>@MealValue(meal, 1008, "kcal", meal.Calories)</strong><small>kcal</small></span>
                         <span class="chevron">›</span>
                     </button>
                 }
@@ -83,15 +83,16 @@
                 <h2>@chosen.FoodName</h2>
                 <p class="muted small">@chosen.MealType · @LocalDay(chosen.CreateAT).ToString("MMM d, yyyy • h:mm tt")</p>
 
+                <NutritionDetails Nutrition="chosen.Nutrition" />
                 <div class="detail-numbers">
-                    <div><small>CALORIES</small><strong>@chosen.Calories</strong></div>
+                    <div><small>CALORIES</small><strong>@MealValue(chosen, 1008, "kcal", chosen.Calories)</strong></div>
                     <div><small>WEIGHT</small><strong>@chosen.WeightGrams.ToString("0.#")g</strong></div>
                 </div>
 
                 <div class="detail-macros">
-                    <span>Protein <b>@chosen.ProteinGrams.ToString("0.#")g</b></span>
-                    <span>Carbs <b>@chosen.CarbsGrams.ToString("0.#")g</b></span>
-                    <span>Fat <b>@chosen.FatGrams.ToString("0.#")g</b></span>
+                    <span>Protein <b>@MealValue(chosen, 1003, "g", chosen.ProteinGrams)g</b></span>
+                    <span>Carbs <b>@MealValue(chosen, 1005, "g", chosen.CarbsGrams)g</b></span>
+                    <span>Fat <b>@MealValue(chosen, 1004, "g", chosen.FatGrams)g</b></span>
                 </div>
 
                 <div class="meal-information">
@@ -134,6 +135,8 @@
 </div>
 
 @code {
+    private static string MealValue(Meal meal, int id, string unit, double legacy) => meal.Nutrition == null
+        ? legacy.ToString("0.#") : meal.Nutrition.Value(id, unit)?.ToString("G6") ?? "—";
     [Parameter] public EventCallback OpenScanner { get; set; }
     private List<Meal> meals = new();
     private bool loading, deleting, deleteConfirm;

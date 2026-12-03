@@ -1,0 +1,21 @@
+@using CalFit.Models
+@if (Nutrition != null)
+{
+    <div class="notice info"><strong>Estimated nutrition · measured portion</strong><br />@Nutrition.MatchWarning</div>
+    <p class="small">@Nutrition.Description · @Nutrition.Source @((Nutrition.FdcId > 0) ? "#" + Nutrition.FdcId : "") · @Nutrition.WeightGrams.ToString("0.##") g</p>
+    <details class="nutrition-reference" open>
+        <summary>Nutrients for this portion</summary>
+        <table><thead><tr><th>Nutrient</th><th>@(Nutrition.FdcId > 0 ? "Per 100 g" : "Derived per 100 g")</th><th>Portion</th></tr></thead><tbody>
+            @foreach (var nutrient in Nutrition.Nutrients)
+            {
+                <tr><td>@nutrient.Name</td><td>@Format(nutrient.Per100Grams, nutrient.Unit)</td><td>@Format(nutrient.Amount, nutrient.Unit)</td></tr>
+            }
+        </tbody></table>
+        <p class="small muted">— means unavailable, not zero. Values are estimates, not laboratory measurements of this dish. Weight changes proportionally scale the analyzed portion.</p>
+    </details>
+}
+@code {
+    [Parameter] public NutritionSnapshot? Nutrition { get; set; }
+    private static string Format(double? value, string unit) => value.HasValue
+        ? $"{value.Value.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)} {unit}" : "—";
+}
