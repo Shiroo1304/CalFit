@@ -11,15 +11,14 @@ void receiveNutrition();
 #include <ESPmDNS.h>
 #include <esp_system.h>
 WebServer server(80);
-bool sleeping=false, pendingScan=false, acked=false, captureRequested=false;
-uint32_t lastTouch=0, sleepFrame=0, captureAt=0;
+bool pendingScan=false, acked=false, captureRequested=false;
+uint32_t captureAt=0;
 uint8_t *scanPhoto=nullptr;
 uint32_t scanBytes=0;
 float scanWeight=0;
 String scanId;
 void networkBegin();
 void networkTick();
-void standbyTick();
 void requestCapture();
 bool weightValid();
 void wifiIcon();
@@ -168,7 +167,6 @@ void setup(){
  Serial.println("[INFO] Tare required after boot");
  cameraBegin();
  networkBegin();
- lastTouch=millis();
  last=millis();
  Serial.println("[READY] CalFitBot running");
 }
@@ -187,8 +185,8 @@ void loop(){
  }
  if(operation&&(millis()-last>3000||millis()-started>60000)){operation=0;notice="Collection timeout";Serial.println("ERROR: collection timeout");}
  if(millis()-last>3000&&millis()-lastWarning>3000){lastWarning=millis();Serial.println("HX711 OFFLINE");}
- networkTick();standbyTick();
- if(!sleeping)updateUI();cameraTick();delay(2);
+ networkTick();
+ updateUI();cameraTick();delay(2);
 }
 
 // On-device filtering and touchscreen UI. Serial protocol remains V3 compatible.
@@ -285,8 +283,6 @@ void handleTouch(){
  int y=constrain(map(ty,TOUCH_MIN_Y,TOUCH_MAX_Y,0,tft.height()-1),0L,long(tft.height()-1));
  if(INVERT_X)x=tft.width()-1-x;
  if(INVERT_Y)y=tft.height()-1-y;
- if(y>=120)lastTouch=now;
- if(sleeping){if(y>=120){sleeping=false;pressed=true;redraw=true;lastTouch=now;}return;}
  if(motorDirection && (page!=4 || operation || cameraAction(x,y)!=motorDirection)){motorStop();motorButtons();}
  if(pressed)return;
  pressed=true;
@@ -329,7 +325,7 @@ uint8_t camState=0, magicPos=0, lenPos=0;
 String camStatus="Waiting for camera";
 const char magic[]="CFBT";
 bool cameraBlock(int16_t x,int16_t y,uint16_t w,uint16_t h,uint16_t *pixels){
- if(sleeping || page!=4 || x<0 || y<0 || x+w>160 || y+h>120)return false;
+ if(page!=4 || x<0 || y<0 || x+w>160 || y+h>120)return false;
  tft.drawRGBBitmap(x+80,y+25,pixels,w,h);return true;
 }
 void cameraBegin(){
@@ -364,7 +360,7 @@ void cameraTick(){
  if(camState && now-camSince>2500){camState=0;camNext=now+500;camStatus="Camera timeout";Serial.println("[CAM] Timeout");}
  if(!camState){
   while(camera.available())camera.read();
-  if((page!=4||sleeping||operation||pendingScan)&&!captureRequested){fpsStart=0;fpsFrames=0;previewFPS=0;return;} if(int32_t(now-camNext)<0)return;
+  if((page!=4||operation||pendingScan)&&!captureRequested){fpsStart=0;fpsFrames=0;previewFPS=0;return;} if(int32_t(now-camNext)<0)return;
   captureFrame=captureRequested;camera.write('F');camState=1;magicPos=lenPos=0;camLen=camPos=0;camSince=now;
  }
  for(int budget=0;budget<8192&&camera.available()&&camState;budget++){
@@ -378,9 +374,9 @@ void cameraTick(){
     captureRequested=false;
     if(weightValid() && scanPhoto){memcpy(scanPhoto,jpeg,camLen);scanBytes=camLen;scanWeight=filtered;scanId=String(esp_random(),HEX)+"-"+String(esp_random(),HEX);pendingScan=true;acked=false;camStatus="Waiting for CalFit ACK";}
     else camStatus="Weight unavailable";
-    if(page==4&&!sleeping)motorButtons();
+    if(page==4)motorButtons();
    }
-   if(page==4&&!sleeping&&!operation){auto result=TJpgDec.drawJpg(0,0,jpeg,camLen);if(result==0){uint32_t tick=millis(); if(!fpsStart)fpsStart=tick; else {++fpsFrames; if(tick-fpsStart>=1000){previewFPS=1000.0f*fpsFrames/(tick-fpsStart);fpsStart=tick;fpsFrames=0;}} camStatus=String(previewFPS,1)+" FPS | "+camLen+" bytes";}else camStatus="JPEG decode error";}
+   if(page==4&&!operation){auto result=TJpgDec.drawJpg(0,0,jpeg,camLen);if(result==0){uint32_t tick=millis(); if(!fpsStart)fpsStart=tick; else {++fpsFrames; if(tick-fpsStart>=1000){previewFPS=1000.0f*fpsFrames/(tick-fpsStart);fpsStart=tick;fpsFrames=0;}} camStatus=String(previewFPS,1)+" FPS | "+camLen+" bytes";}else camStatus="JPEG decode error";}
   }}
  }
 }
@@ -404,7 +400,7 @@ void networkBegin(){
  server.on("/weight",HTTP_GET,[]{server.send(200,"application/json",String("{\"weightGrams\":")+(weightValid()?String(filtered,2):String("null"))+"}");});
  server.on("/scan",HTTP_GET,[]{if(!pendingScan){server.send(204);return;}server.send(200,"application/json",String("{\"scanId\":\"")+scanId+"\",\"weightGrams\":"+String(scanWeight,2)+",\"photoBytes\":"+String(scanBytes)+"}");});
  server.on("/photo",HTTP_GET,[]{if(!pendingScan||server.arg("id")!=scanId){server.send(404);return;}server.send_P(200,"image/jpeg",(const char*)scanPhoto,scanBytes);});
- server.on("/ack",HTTP_POST,[]{if(server.arg("id")!=scanId||(!pendingScan&&!acked)){server.send(404);return;}pendingScan=false;acked=true;camStatus="Sent to CalFit";if(page==4&&!sleeping)redraw=true;server.send(200,"application/json","{\"ok\":true}");});
+ server.on("/ack",HTTP_POST,[]{if(server.arg("id")!=scanId||(!pendingScan&&!acked)){server.send(404);return;}pendingScan=false;acked=true;camStatus="Sent to CalFit";if(page==4)redraw=true;server.send(200,"application/json","{\"ok\":true}");});
  server.on("/nutrition",HTTP_POST,receiveNutrition);
  server.begin();
 }
@@ -419,19 +415,6 @@ void wifiIcon(){
  for(int r=7;r<=19;r+=6){for(int a=225;a<=315;a+=5){float rad=a*PI/180.0f;tft.drawPixel(298+roundf(r*cosf(rad)),28+roundf(r*sinf(rad)),c);}}
  tft.fillCircle(298,28,2,c);
 }
-void standbyTick(){
- uint32_t now=millis();
- if(!sleeping && !pressed && !operation && !captureRequested && now-lastTouch>=30000){motorStop();sleeping=true;tft.fillScreen(ST77XX_BLACK);sleepFrame=0;}
- if(!sleeping||now-sleepFrame<250)return;
- sleepFrame=now;
- tft.fillRect(65,45,250,135,ST77XX_BLACK);
- int breath=(now/250)%8; if(breath>4)breath=8-breath;
- for(int i=0;i<2;i++){int cx=110+i*100;for(int dx=-25;dx<=25;dx++){int yy=105+int(13*(1.0f-dx*dx/625.0f));tft.fillCircle(cx+dx,yy,2,cyan);}}
- tft.drawCircle(160,145,5+breath,cyan);
- for(int i=0;i<3;i++)labelAt(230+i*23,80-i*19-((now/250)%4)*3,"z",cyan,1+i);
- labelAt(103,190,"Sleeping...",DASH_MUTED,2);labelAt(67,222,"Touch lower screen to wake",DASH_MUTED);
-}
-
 // Optional app-to-TFT extension. Original V4.1 scan/photo/ACK protocol is unchanged.
 // Only the app's successful Analyze Food action posts here. Passive polling never does.
 struct DisplayNutrition {
@@ -461,7 +444,7 @@ void receiveNutrition(){
   &&readNutritionNumber("calories",candidate.calories)&&readNutritionNumber("proteinGrams",candidate.protein)
   &&readNutritionNumber("carbsGrams",candidate.carbs)&&readNutritionNumber("fatGrams",candidate.fat);
  if(!valid){server.send(400,"application/json","{\"error\":\"Invalid nutrition fields\"}");return;}
- displayNutrition=candidate;motorStop();sleeping=false;lastTouch=millis();page=5;redraw=true;
+ displayNutrition=candidate;motorStop();page=5;redraw=true;
  Serial.printf("[NUTRITION] Analyzed result received for %s\n",scanId.c_str());
  server.send(200,"application/json","{\"ok\":true}");
 }

@@ -14,7 +14,7 @@ Current flow: robot CAPTURE → validated image and HX711 grams stored in app �
 
 `POST /nutrition`, `application/x-www-form-urlencoded` fields: `scanId`, `foodName` (printable ASCII, ≤64 characters), `weightGrams` (>0, ≤10000), `calories`, `proteinGrams`, `carbsGrams`, `fatGrams`. Empty nutrient fields mean unavailable and render `--`, not zero. Numbers use invariant decimal notation. Response `200 {"ok":true}`; invalid fields `400`; wrong/latest-unacknowledged scan or newer pending capture `409`. No changes to `/status`, `/weight`, `/scan`, `/photo`, `/ack`.
 
-The robot wakes to show the explicit analyzed result. It remains a snapshot and retains normal standby behavior. Stale results cannot replace a newer capture. Older firmware returns 404 and the app explains that a firmware update is needed; the app's analysis/save still works. TFT uses its built-in ASCII font; the app preserves the full food name.
+The screen stays active on the current page; automatic standby and the sleeping animation are removed. Analyzed results remain a snapshot until the next analysis or local navigation. Stale results cannot replace a newer capture. Older firmware returns 404 and the app explains that a firmware update is needed; the app's analysis/save still works. TFT uses its built-in ASCII font; the app preserves the full food name.
 
 ## Backend integrity
 
